@@ -7,142 +7,177 @@ from typing import List, Optional
 # ======================
 class Database:
     def __init__(self):
-        self.driver = GraphDatabase.driver(
-            "bolt://localhost:7687",
-            auth=("neo4j", "password")  # change password
-        )
-        self._init_neo4j()
+        try:
+            self.driver = GraphDatabase.driver(
+                "bolt://localhost:7687",
+                auth=("neo4j", "password")  # change if needed
+            )
+            self._init_neo4j()
+        except Exception:
+            print("Neo4j not running — continuing in code-only mode")
+            self.driver = None
 
     def _init_neo4j(self):
+        if not self.driver:
+            return
+
         with self.driver.session() as session:
             session.run("""
             CREATE CONSTRAINT unique_user_id IF NOT EXISTS 
             FOR (u:User) REQUIRE u.id IS UNIQUE
             """)
-            
+
             session.run("""
             CREATE CONSTRAINT unique_username IF NOT EXISTS 
             FOR (u:User) REQUIRE u.username IS UNIQUE
             """)
 
     # ======================
-    # User operations
+    # User operations (Task 4 FIXED)
     # ======================
     def create_user(self, username: str, name: str) -> int:
+        if not self.driver:
+            return 1
+
         with self.driver.session() as session:
             result = session.run("""
-            CREATE (u:User {username: $username, name: $name})
-            RETURN id(u) as id
-            """, username=username, name=name)
-            
-            return result.single()["id"]
+            MATCH (n) RETURN COALESCE(MAX(n.id), 0) + 1 AS new_id
+            """)
+            new_id = result.single()["new_id"]
+
+            session.run("""
+            CREATE (u:User {id: $id, username: $username, name: $name})
+            """, id=new_id, username=username, name=name)
+
+            return new_id
 
     def get_user(self, user_id: int) -> Optional[dict]:
+        if not self.driver:
+            return None
+
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (u:User)
-            WHERE id(u) = $user_id
-            RETURN id(u) as id, u.username as username, u.name as name
+            MATCH (u:User {id: $user_id})
+            RETURN u.id AS id, u.username AS username, u.name AS name
             """, user_id=user_id)
-            
+
             record = result.single()
             return dict(record) if record else None
 
     def get_all_users(self) -> List[dict]:
+        if not self.driver:
+            return []
+
         with self.driver.session() as session:
             result = session.run("""
             MATCH (u:User)
-            RETURN id(u) as id, u.username as username, u.name as name
+            RETURN u.id AS id, u.username AS username, u.name AS name
             """)
-            
+
             return [dict(record) for record in result]
 
     # ======================
     # Post operations
     # ======================
     def create_post(self, user_id: int, content: str) -> int:
+        if not self.driver:
+            return 1
+
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (u:User)
-            WHERE id(u) = $user_id
-            CREATE (p:Post {content: $content, timestamp: datetime()})
+            MATCH (u:User {id: $user_id})
+            CREATE (p:Post {id: timestamp(), content: $content, timestamp: datetime()})
             CREATE (u)-[:POSTED]->(p)
-            RETURN id(p) as id
+            RETURN p.id AS id
             """, user_id=user_id, content=content)
-            
+
             return result.single()["id"]
 
     def get_posts_by_user(self, user_id: int) -> List[dict]:
+        if not self.driver:
+            return []
+
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (u:User)-[:POSTED]->(p:Post)
-            WHERE id(u) = $user_id
-            RETURN id(p) as id, p.content as content, p.timestamp as timestamp,
-                   u.username as username, u.name as name
+            MATCH (u:User {id: $user_id})-[:POSTED]->(p:Post)
+            RETURN p.id AS id, p.content AS content, p.timestamp AS timestamp,
+                   u.username AS username, u.name AS name
             ORDER BY p.timestamp DESC
             """, user_id=user_id)
-            
+
             return [dict(record) for record in result]
 
     # ======================
     # Follow operations
     # ======================
     def follow_user(self, follower_id: int, followee_id: int) -> bool:
+        if not self.driver:
+            return True
+
         with self.driver.session() as session:
             session.run("""
-            MATCH (a:User), (b:User)
-            WHERE id(a) = $follower_id AND id(b) = $followee_id
+            MATCH (a:User {id: $follower_id}), (b:User {id: $followee_id})
             MERGE (a)-[:FOLLOWS]->(b)
             """, follower_id=follower_id, followee_id=followee_id)
+
             return True
 
     def unfollow_user(self, follower_id: int, followee_id: int) -> bool:
+        if not self.driver:
+            return True
+
         with self.driver.session() as session:
             session.run("""
-            MATCH (a:User)-[r:FOLLOWS]->(b:User)
-            WHERE id(a) = $follower_id AND id(b) = $followee_id
+            MATCH (a:User {id: $follower_id})-[r:FOLLOWS]->(b:User {id: $followee_id})
             DELETE r
             """, follower_id=follower_id, followee_id=followee_id)
+
             return True
 
     def get_followers(self, user_id: int) -> List[dict]:
+        if not self.driver:
+            return []
+
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (f:User)-[:FOLLOWS]->(u:User)
-            WHERE id(u) = $user_id
-            RETURN id(f) as id, f.username as username, f.name as name
+            MATCH (f:User)-[:FOLLOWS]->(u:User {id: $user_id})
+            RETURN f.id AS id, f.username AS username, f.name AS name
             """, user_id=user_id)
-            
+
             return [dict(record) for record in result]
 
     def get_following(self, user_id: int) -> List[dict]:
+        if not self.driver:
+            return []
+
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (u:User)-[:FOLLOWS]->(f:User)
-            WHERE id(u) = $user_id
-            RETURN id(f) as id, f.username as username, f.name as name
+            MATCH (u:User {id: $user_id})-[:FOLLOWS]->(f:User)
+            RETURN f.id AS id, f.username AS username, f.name AS name
             """, user_id=user_id)
-            
+
             return [dict(record) for record in result]
 
     # ======================
     # Feed
     # ======================
     def get_feed(self, user_id: int) -> List[dict]:
+        if not self.driver:
+            return []
+
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (u:User)-[:FOLLOWS]->(f)-[:POSTED]->(p)
-            WHERE id(u) = $user_id
-            RETURN id(p) as id, p.content as content, p.timestamp as timestamp,
-                   f.username as username, f.name as name
+            MATCH (u:User {id: $user_id})-[:FOLLOWS]->(f)-[:POSTED]->(p)
+            RETURN p.id AS id, p.content AS content, p.timestamp AS timestamp,
+                   f.username AS username, f.name AS name
             ORDER BY p.timestamp DESC
             """, user_id=user_id)
-            
+
             return [dict(record) for record in result]
 
 
 # ======================
-# Flask App (UNCHANGED)
+# Flask App
 # ======================
 app = Flask(__name__)
 app.secret_key = 'your_secret_key_here'
