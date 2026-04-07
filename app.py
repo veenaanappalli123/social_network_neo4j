@@ -10,7 +10,7 @@ class Database:
         try:
             self.driver = GraphDatabase.driver(
                 "bolt://localhost:7687",
-                auth=("neo4j", "password")  # change if needed
+                auth=("neo4j", "password")
             )
             self._init_neo4j()
         except Exception:
@@ -33,7 +33,7 @@ class Database:
             """)
 
     # ======================
-    # User operations (Task 4)
+    # User operations
     # ======================
     def create_user(self, username: str, name: str) -> int:
         if not self.driver:
@@ -78,7 +78,7 @@ class Database:
             return [dict(record) for record in result]
 
     # ======================
-    # Post operations (Task 5)
+    # Post operations
     # ======================
     def create_post(self, user_id: int, content: str) -> int:
         if not self.driver:
@@ -122,7 +122,7 @@ class Database:
             return [dict(record) for record in result]
 
     # ======================
-    # Follow operations
+    # Follow operations (Task 6 IMPROVED)
     # ======================
     def follow_user(self, follower_id: int, followee_id: int) -> bool:
         if not self.driver:
@@ -155,7 +155,7 @@ class Database:
         with self.driver.session() as session:
             result = session.run("""
             MATCH (f:User)-[:FOLLOWS]->(u:User {id: $user_id})
-            RETURN f.id AS id, f.username AS username, f.name AS name
+            RETURN DISTINCT f.id AS id, f.username AS username, f.name AS name
             """, user_id=user_id)
 
             return [dict(record) for record in result]
@@ -167,7 +167,7 @@ class Database:
         with self.driver.session() as session:
             result = session.run("""
             MATCH (u:User {id: $user_id})-[:FOLLOWS]->(f:User)
-            RETURN f.id AS id, f.username AS username, f.name AS name
+            RETURN DISTINCT f.id AS id, f.username AS username, f.name AS name
             """, user_id=user_id)
 
             return [dict(record) for record in result]
