@@ -33,7 +33,7 @@ class Database:
             """)
 
     # ======================
-    # User operations (Task 4 FIXED)
+    # User operations (Task 4)
     # ======================
     def create_user(self, username: str, name: str) -> int:
         if not self.driver:
@@ -41,7 +41,8 @@ class Database:
 
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (n) RETURN COALESCE(MAX(n.id), 0) + 1 AS new_id
+            MATCH (n:User)
+            RETURN COALESCE(MAX(n.id), 0) + 1 AS new_id
             """)
             new_id = result.single()["new_id"]
 
@@ -77,7 +78,7 @@ class Database:
             return [dict(record) for record in result]
 
     # ======================
-    # Post operations
+    # Post operations (Task 5)
     # ======================
     def create_post(self, user_id: int, content: str) -> int:
         if not self.driver:
@@ -85,13 +86,22 @@ class Database:
 
         with self.driver.session() as session:
             result = session.run("""
-            MATCH (u:User {id: $user_id})
-            CREATE (p:Post {id: timestamp(), content: $content, timestamp: datetime()})
-            CREATE (u)-[:POSTED]->(p)
-            RETURN p.id AS id
-            """, user_id=user_id, content=content)
+            MATCH (n:Post)
+            RETURN COALESCE(MAX(n.id), 0) + 1 AS new_id
+            """)
+            new_id = result.single()["new_id"]
 
-            return result.single()["id"]
+            session.run("""
+            MATCH (u:User {id: $user_id})
+            CREATE (p:Post {
+                id: $id,
+                content: $content,
+                timestamp: datetime()
+            })
+            CREATE (u)-[:POSTED]->(p)
+            """, user_id=user_id, id=new_id, content=content)
+
+            return new_id
 
     def get_posts_by_user(self, user_id: int) -> List[dict]:
         if not self.driver:
@@ -100,8 +110,12 @@ class Database:
         with self.driver.session() as session:
             result = session.run("""
             MATCH (u:User {id: $user_id})-[:POSTED]->(p:Post)
-            RETURN p.id AS id, p.content AS content, p.timestamp AS timestamp,
-                   u.username AS username, u.name AS name
+            RETURN 
+                p.id AS id,
+                p.content AS content,
+                p.timestamp AS timestamp,
+                u.username AS username,
+                u.name AS name
             ORDER BY p.timestamp DESC
             """, user_id=user_id)
 
